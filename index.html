@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Real PageRank Analyzer</title>
+
+<style>
+body {
+    font-family: Arial;
+    background: #f4f6f9;
+    padding: 20px;
+}
+.container {
+    max-width: 900px;
+    margin: auto;
+    background: white;
+    padding: 20px;
+    border-radius: 10px;
+}
+input {
+    padding: 10px;
+    width: 70%;
+}
+button {
+    padding: 10px 20px;
+    background: #4f46e5;
+    color: white;
+    border: none;
+}
+table {
+    width: 100%;
+    margin-top: 20px;
+}
+td, th {
+    padding: 10px;
+}
+.bar {
+    height: 8px;
+    background: teal;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+    <h2>Real PageRank Analyzer</h2>
+
+    <input id="input" value="Zoho Corporation">
+    <button onclick="run()">Run</button>
+
+    <p id="status"></p>
+    <div id="output"></div>
+</div>
+
+<script>
+
+async function getLinks(title) {
+    const url = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(title)}&prop=links&format=json&origin=*`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!data.parse) return [];
+
+    return data.parse.links
+        .filter(l => l.ns === 0 && l.exists !== undefined)
+        .map(l => l["*"])
+        .slice(0, 10); // limit for performance
+}
+
+async function run() {
+
+    const status = document.getElementById("status");
+    const output = document.getElementById("output");
+    const root = document.getElementById("input").value;
+
+    status.innerText = "Fetching graph...";
+    output.innerHTML = "";
+
+    let graph = {};
+    let nodes = new Set();
+
+    // STEP 1: Get root links
+    const firstLinks = await getLinks(root);
+
+    for (let link of firstLinks) {
+        nodes.add(link);
+
+        const secondLinks = await getLinks(link);
+        graph[link] = secondLinks;
+
+        secondLinks.forEach(l => nodes.add(l));
+    }
+
+    const pages = Array.from(nodes);
+    const N = pages.length;
+
+    // STEP 2: Initialize ranks
+    let ranks = {};
+    pages.forEach(p => ranks[p] = 1 / N);
+
+    const d = 0.85;
+
+    status.innerText = "Calculating PageRank...";
+
+    // STEP 3: Iterations
+    for (let i = 0; i < 20; i++) {
+
+        let newRanks = {};
+        pages.forEach(p => newRanks[p] = (1 - d) / N);
+
+        for (let page in graph) {
+            const outLinks = graph[page];
+            if (outLinks.length === 0) continue;
+
+            const share = ranks[page] / outLinks.length; 
+
+            outLinks.forEach(dest => {
+                if (newRanks[dest] !== undefined) {
+                    newRanks[dest] += d * share;
+                }
+            });
+        }
+
+        ranks = newRanks;
+    }
+
+    // STEP 4: Sort results
+    const sorted = Object.entries(ranks)
+        .sort((a,b) => b[1] - a[1])
+        .slice(0, 15);
+
+    const max = sorted[0][1];
+
+    // STEP 5: Display
+    let html = "<table><tr><th>Page</th><th>Score</th></tr>";
+
+    sorted.forEach(([name, score]) => {
+        const width = (score / max) * 100;
+
+        html += `
+        <tr>
+            <td>${name}</td>
+            <td>
+                <div class="bar" style="width:${width}%"></div>
+                ${score.toFixed(6)}
+            </td>
+        </tr>`;
+    });
+
+    html += "</table>";
+
+    output.innerHTML = html;
+    status.innerText = "Done ✅";
+}
+
+</script>
+
+</body>
+</html>
